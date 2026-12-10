@@ -145,10 +145,12 @@
     <button class="chip" onclick="useSample('https://example.com')">URL Headers</button>
     <button class="chip" onclick="useSample('1.1.1.1')">IP Intel</button>
     <button class="chip" onclick="useSample('@octocat')">GitHub Handle</button>
+    <button class="chip" onclick="useSample('test@example.com')">Email Audit</button>
+    <button class="chip" onclick="useSample('+919876543210')">Phone Check</button>
   </div>
 
   <div id="chat">
-    <div class="msg bot">Namaste! Apna khud ka **Domain** (`mywebsite.com`), **URL**, **IP**, ya **@username** bhejo — main passive OSINT checks chalakar aapko ek poora **Privacy &amp; Remediation Roadmap** dunga.
+    <div class="msg bot">Namaste! Apna khud ka **Domain** (`mywebsite.com`), **Email** (`you@domain.com`), **Phone** (`+91...`), **URL**, **IP**, ya **@username** bhejo — main passive OSINT checks chalakar aapko ek poora **Privacy &amp; Remediation Roadmap** dunga.
 
 Ya neeche **Photo** button se apni image upload karke check karo ki usme hidden GPS/camera metadata toh nahi chhupa!</div>
   </div>
@@ -156,7 +158,7 @@ Ya neeche **Photo** button se apni image upload karke check karo ki usme hidden 
   <footer>
     <label class="upload-btn" for="photoInput" title="Check Photo Metadata">Photo</label>
     <input id="photoInput" type="file" accept="image/*" />
-    <input id="input" type="text" placeholder="Domain, IP, URL, ya @username likhein..." autocomplete="off" />
+    <input id="input" type="text" placeholder="Domain, Email, Phone, IP, URL, ya @username..." autocomplete="off" />
     <button id="sendBtn" onclick="sendMessage()">Send</button>
   </footer>
 

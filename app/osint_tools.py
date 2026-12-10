@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import ipaddress
 import io
 import os
@@ -8,11 +9,15 @@ from urllib.parse import urlparse
 
 import dns.resolver
 import httpx
+import phonenumbers
+from phonenumbers import carrier, geocoder, timezone as pn_timezone
 from PIL import ExifTags, Image
 
 HTTP_TIMEOUT = 15.0
 USER_AGENT = "SelfOSINT-AuditAgent/1.0 (Authorized Self-Audit)"
 
+EMAIL_RE = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,63}$")
+PHONE_RE = re.compile(r"^\+?[0-9][0-9\s\-().]{6,18}[0-9]$")
 DOMAIN_RE = re.compile(
     r"^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$"
 )
@@ -25,6 +30,13 @@ def detect_target_type(raw_target: str) -> Dict[str, str]:
         parsed = urlparse(target)
         host = (parsed.hostname or "").lower()
         return {"type": "url", "target": target, "host": host}
+
+    if EMAIL_RE.match(target):
+        domain_part = target.split("@", 1)[1].lower()
+        return {"type": "email", "target": target.lower(), "host": domain_part}
+
+    if PHONE_RE.match(target):
+        return {"type": "phone", "target": target, "host": ""}
 
     try:
         ipaddress.ip_address(target)
@@ -283,6 +295,82 @@ async def check_github_footprint(username: str) -> Dict[str, Any]:
         return {"tool": "github_footprint", "username": username, "error": str(exc)}
 
 
+async def check_email_passive(email: str) -> Dict[str, Any]:
+    """Passive email audit: domain MX/SPF/DMARC, Gravatar public presence, optional HIBP."""
+    local_part, domain = email.split("@", 1)
+    dns_info = await check_dns(domain)
+    mx_records = dns_info.get("records", {}).get("MX", [])
+
+    md5_hash = hashlib.md5(email.strip().lower().encode("utf-8")).hexdigest()
+    gravatar_url = f"https://www.gravatar.com/avatar/{md5_hash}?d=404"
+    gravatar_exists = False
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            g_resp = await client.get(gravatar_url, headers={"User-Agent": USER_AGENT})
+            gravatar_exists = g_resp.status_code == 200
+    except Exception:
+        pass
+
+    hibp_result: Dict[str, Any] = {"checked": False, "note": "HIBP_API_KEY not configured (check manually at haveibeenpwned.com)"}
+    hibp_key = os.getenv("HIBP_API_KEY", "").strip()
+    if hibp_key:
+        try:
+            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
+                h_resp = await client.get(
+                    f"https://haveibeenpwned.com/api/v3/breachedaccount/{email}",
+                    headers={"hibp-api-key": hibp_key, "user-agent": USER_AGENT},
+                )
+                if h_resp.status_code == 200:
+                    breaches = [b.get("Name") for b in h_resp.json()]
+                    hibp_result = {"checked": True, "breaches_count": len(breaches), "breaches": breaches}
+                elif h_resp.status_code == 404:
+                    hibp_result = {"checked": True, "breaches_count": 0, "breaches": []}
+                else:
+                    hibp_result = {"checked": False, "status": f"HTTP {h_resp.status_code}"}
+        except Exception as exc:
+            hibp_result = {"checked": False, "error": str(exc)}
+
+    return {
+        "tool": "email_passive_audit",
+        "email_masked": f"{local_part[:2]}***@{domain}",
+        "domain": domain,
+        "mx_configured": len(mx_records) > 0,
+        "mx_records": mx_records,
+        "email_auth_summary": dns_info.get("email_auth_summary", {}),
+        "gravatar_public_profile": gravatar_exists,
+        "hibp_breach_check": hibp_result,
+    }
+
+
+def check_phone_passive(raw_phone: str) -> Dict[str, Any]:
+    """Passive phone numbering-plan metadata using phonenumbers (carrier, region, timezone, type)."""
+    try:
+        parsed = phonenumbers.parse(raw_phone, "IN" if not raw_phone.strip().startswith("+") else None)
+        is_valid = phonenumbers.is_valid_number(parsed)
+        is_possible = phonenumbers.is_possible_number(parsed)
+        num_type_code = phonenumbers.number_type(parsed)
+        type_map = {
+            phonenumbers.PhoneNumberType.MOBILE: "MOBILE",
+            phonenumbers.PhoneNumberType.FIXED_LINE: "FIXED_LINE",
+            phonenumbers.PhoneNumberType.FIXED_LINE_OR_MOBILE: "FIXED_LINE_OR_MOBILE",
+            phonenumbers.PhoneNumberType.VOIP: "VOIP",
+            phonenumbers.PhoneNumberType.TOLL_FREE: "TOLL_FREE",
+        }
+        return {
+            "tool": "phone_passive_metadata",
+            "e164": phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164),
+            "valid_number": is_valid,
+            "possible_number": is_possible,
+            "country_code": parsed.country_code,
+            "region": geocoder.description_for_number(parsed, "en") or "Unknown",
+            "carrier": carrier.name_for_number(parsed, "en") or "Unknown",
+            "timezones": list(pn_timezone.time_zones_for_number(parsed)),
+            "line_type": type_map.get(num_type_code, "OTHER"),
+        }
+    except Exception as exc:
+        return {"tool": "phone_passive_metadata", "input": raw_phone, "error": str(exc)}
+
+
 def inspect_image_metadata(file_bytes: bytes, filename: str = "upload.jpg") -> Dict[str, Any]:
     """Inspect EXIF metadata in an uploaded image to see if device/GPS info is exposed."""
     try:
@@ -378,6 +466,39 @@ def build_remediation_roadmap(target_info: Dict[str, str], findings: Dict[str, A
                 "action": "Sirf zaroori ports (e.g. 80/443) khule rakhein, baaki firewall se block karein aur server packages update karein.",
             })
 
+    elif ttype == "email":
+        em = findings.get("email_audit", {})
+        if em.get("gravatar_public_profile"):
+            roadmap.append({
+                "priority": "MEDIUM",
+                "area": "Gravatar Public Profile",
+                "finding": "Is email par ek public Gravatar profile/avatar active hai.",
+                "action": "Agar privacy chahiye toh Gravatar account se public profile/photo remove karein.",
+            })
+        hibp = em.get("hibp_breach_check", {})
+        if hibp.get("breaches_count", 0) > 0:
+            roadmap.append({
+                "priority": "HIGH",
+                "area": "Data Breach Exposure",
+                "finding": f"Email {hibp.get('breaches_count')} breach(es) mein mila: {', '.join(hibp.get('breaches', []))}",
+                "action": "Affected websites ke passwords turant badlein aur 2FA enable karein.",
+            })
+        roadmap.append({
+            "priority": "INFO",
+            "area": "Registered Accounts & Alias Hygiene",
+            "finding": "Old registrations check karne ke liye epieos.com / Holehe aur haveibeenpwned.com verify karein.",
+            "action": "Purane unused accounts delete karein aur future signups ke liye email aliases use karein.",
+        })
+
+    elif ttype == "phone":
+        ph = findings.get("phone_metadata", {})
+        roadmap.append({
+            "priority": "INFO",
+            "area": "Phone Number Public Exposure",
+            "finding": f"Valid={ph.get('valid_number')}, Region={ph.get('region')}, Carrier={ph.get('carrier')}, Type={ph.get('line_type')}",
+            "action": "Google 'Results about you' mein check karein ki number public web par index toh nahi hai, aur social apps par 'Who can find me by phone' ko Private/Contacts-only rakhein.",
+        })
+
     elif ttype == "username":
         gh = findings.get("github_footprint", {})
         if gh.get("found"):
@@ -430,6 +551,12 @@ async def run_full_passive_audit(raw_target: str) -> Dict[str, Any]:
 
     elif ttype == "ip":
         findings["ip_intel"] = await check_ip_internetdb(info["target"])
+
+    elif ttype == "email":
+        findings["email_audit"] = await check_email_passive(info["target"])
+
+    elif ttype == "phone":
+        findings["phone_metadata"] = check_phone_passive(info["target"])
 
     elif ttype == "username":
         findings["github_footprint"] = await check_github_footprint(info["target"])

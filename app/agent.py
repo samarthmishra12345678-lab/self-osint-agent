@@ -8,6 +8,8 @@ import httpx
 from app.osint_tools import run_full_passive_audit
 
 URL_IN_TEXT_RE = re.compile(r"https?://[^\s,]+", re.IGNORECASE)
+EMAIL_IN_TEXT_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,63}")
+PHONE_IN_TEXT_RE = re.compile(r"\+?[0-9][0-9\s\-().]{7,18}[0-9]")
 IP_IN_TEXT_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 DOMAIN_IN_TEXT_RE = re.compile(
     r"\b(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,24}\b"
@@ -24,9 +26,17 @@ def extract_target_from_message(message: str) -> Optional[str]:
     if m_url:
         return m_url.group(0).rstrip(".,;)")
 
+    m_email = EMAIL_IN_TEXT_RE.search(text)
+    if m_email:
+        return m_email.group(0)
+
     m_ip = IP_IN_TEXT_RE.search(text)
     if m_ip:
         return m_ip.group(0)
+
+    m_phone = PHONE_IN_TEXT_RE.search(text)
+    if m_phone:
+        return m_phone.group(0).strip()
 
     m_dom = DOMAIN_IN_TEXT_RE.search(text)
     if m_dom:
@@ -81,6 +91,21 @@ def format_builtin_roadmap(audit: Dict[str, Any]) -> str:
         ip_data = findings.get("primary_ip_intel") or findings.get("ip_intel") or {}
         sdb = ip_data.get("shodan_internetdb", {})
         lines.append(f"- **Shodan InternetDB:** ports={sdb.get('ports', [])}, vulns={sdb.get('vulns', [])}")
+    if "email_audit" in findings:
+        em = findings["email_audit"]
+        lines.append(
+            f"- **Email Domain Auth:** MX={em.get('mx_configured')}, "
+            f"SPF={em.get('email_auth_summary', {}).get('spf_configured')}, "
+            f"DMARC={em.get('email_auth_summary', {}).get('dmarc_configured')}"
+        )
+        lines.append(f"- **Gravatar Public Profile:** {em.get('gravatar_public_profile')}")
+        lines.append(f"- **HIBP Breach Check:** {em.get('hibp_breach_check')}")
+    if "phone_metadata" in findings:
+        ph = findings["phone_metadata"]
+        lines.append(
+            f"- **Phone Metadata:** E164={ph.get('e164')}, Valid={ph.get('valid_number')}, "
+            f"Region={ph.get('region')}, Carrier={ph.get('carrier')}, Type={ph.get('line_type')}"
+        )
     if "github_footprint" in findings:
         gh = findings["github_footprint"]
         if gh.get("found"):

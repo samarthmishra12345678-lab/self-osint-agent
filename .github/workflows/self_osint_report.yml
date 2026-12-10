@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "Apna authorized domain, IP, ya @username daalein"
+        description: "Authorized domain, email, phone (+91...), IP, ya @username daalein"
         required: true
         type: string
       authorized_confirm:
