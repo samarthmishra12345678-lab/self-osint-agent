@@ -1,9 +1,12 @@
 import asyncio
+import datetime
 import hashlib
 import ipaddress
 import io
 import os
 import re
+import socket
+import ssl
 from typing import Any, Dict, List
 from urllib.parse import urlparse
 
@@ -191,6 +194,42 @@ async def check_wayback_snapshots(domain: str) -> Dict[str, Any]:
         }
     except Exception as exc:
         return {"tool": "wayback_machine", "domain": domain, "error": str(exc)}
+
+
+async def check_tls_certificate(host: str) -> Dict[str, Any]:
+    """Inspect TLS/SSL certificate issuer, expiry, protocol version, and SANs."""
+    def _inspect() -> Dict[str, Any]:
+        ctx = ssl.create_default_context()
+        with socket.create_connection((host, 443), timeout=10) as sock:
+            with ctx.wrap_socket(sock, server_hostname=host) as ssock:
+                cert = ssock.getpeercert()
+                tls_version = ssock.version()
+
+        subject = dict(x[0] for x in cert.get("subject", []))
+        issuer = dict(x[0] for x in cert.get("issuer", []))
+        not_after = cert.get("notAfter")
+        days_left = None
+        if not_after:
+            exp = datetime.datetime.strptime(not_after, "%b %d %H:%M:%S %Y %Z")
+            days_left = (exp - datetime.datetime.utcnow()).days
+
+        san_list = [val for kind, val in cert.get("subjectAltName", []) if kind == "DNS"]
+        return {
+            "tool": "tls_certificate",
+            "host": host,
+            "tls_version": tls_version,
+            "common_name": subject.get("commonName"),
+            "issuer": issuer.get("organizationName") or issuer.get("commonName"),
+            "expires_on": not_after,
+            "days_remaining": days_left,
+            "san_count": len(san_list),
+            "san_sample": san_list[:15],
+        }
+
+    try:
+        return await asyncio.to_thread(_inspect)
+    except Exception as exc:
+        return {"tool": "tls_certificate", "host": host, "error": str(exc)}
 
 
 async def check_security_headers(url: str) -> Dict[str, Any]:
@@ -436,6 +475,23 @@ def build_remediation_roadmap(target_info: Dict[str, str], findings: Dict[str, A
                 "action": "Web server / Vercel / Cloudflare config mein HSTS, CSP, aur X-Frame-Options headers add karein.",
             })
 
+        tls = findings.get("tls_certificate", {})
+        days_left = tls.get("days_remaining")
+        if isinstance(days_left, int) and days_left < 30:
+            roadmap.append({
+                "priority": "HIGH",
+                "area": "SSL/TLS Certificate Expiry",
+                "finding": f"Certificate sirf {days_left} din mein expire ho raha hai.",
+                "action": "Auto-renewal (Let's Encrypt / Cloudflare / hosting SSL) turant renew aur verify karein.",
+            })
+        elif tls.get("error"):
+            roadmap.append({
+                "priority": "HIGH",
+                "area": "SSL/TLS Handshake",
+                "finding": f"HTTPS TLS check fail hua: {tls.get('error')}",
+                "action": "Check karein ki port 443 par valid SSL certificate active hai ya nahi.",
+            })
+
         wayback = findings.get("wayback_machine", {})
         if wayback.get("snapshots_found", 0) > 0:
             roadmap.append({
@@ -540,6 +596,7 @@ async def run_full_passive_audit(raw_target: str) -> Dict[str, Any]:
             "crtsh_subdomains": check_crtsh_subdomains(host),
             "wayback_machine": check_wayback_snapshots(host),
             "security_headers": check_security_headers(info["target"]),
+            "tls_certificate": check_tls_certificate(host),
         }
         results = await asyncio.gather(*tasks.values(), return_exceptions=True)
         for key, res in zip(tasks.keys(), results):

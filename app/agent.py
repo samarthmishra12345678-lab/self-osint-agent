@@ -87,6 +87,15 @@ def format_builtin_roadmap(audit: Dict[str, Any]) -> str:
     if "security_headers" in findings:
         sh = findings["security_headers"]
         lines.append(f"- **Missing Security Headers:** {', '.join(sh.get('missing_headers', [])) or 'None'}")
+    if "tls_certificate" in findings:
+        tls = findings["tls_certificate"]
+        if tls.get("error"):
+            lines.append(f"- **TLS/SSL:** Error ({tls.get('error')})")
+        else:
+            lines.append(
+                f"- **TLS/SSL:** {tls.get('tls_version')} | Issuer: {tls.get('issuer')} | "
+                f"Days Left: {tls.get('days_remaining')}"
+            )
     if "primary_ip_intel" in findings or "ip_intel" in findings:
         ip_data = findings.get("primary_ip_intel") or findings.get("ip_intel") or {}
         sdb = ip_data.get("shodan_internetdb", {})

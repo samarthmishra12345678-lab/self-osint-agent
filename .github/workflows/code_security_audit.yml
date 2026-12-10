@@ -1,0 +1,50 @@
+name: Defensive Code Security Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  secret-and-code-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret Scan (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Semgrep & pip-audit
+        run: |
+          python -m pip install --upgrade pip
+          pip install semgrep pip-audit
+
+      - name: SAST Code Scan (Semgrep)
+        run: |
+          mkdir -p security-reports
+          semgrep scan --config auto --json -o security-reports/semgrep.json . || true
+          semgrep scan --config auto . || true
+
+      - name: Dependency Vulnerability Scan (pip-audit)
+        run: |
+          pip-audit -r requirements.txt -f json -o security-reports/pip-audit.json || true
+          pip-audit -r requirements.txt || true
+
+      - name: Upload Security Audit Reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: code-security-audit
+          path: security-reports/
+          retention-days: 14

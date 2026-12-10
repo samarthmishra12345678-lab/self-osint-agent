@@ -1,0 +1,57 @@
+name: Scheduled Passive Domain Monitor
+
+on:
+  schedule:
+    # Roz subah 06:00 UTC par chalega (sirf jab MONITOR_TARGET repo variable set ho)
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Optional override domain/URL/IP (khali chhodne par MONITOR_TARGET variable use hoga)"
+        required: false
+        type: string
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    if: ${{ inputs.target != '' || vars.MONITOR_TARGET != '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run scheduled passive monitor
+        env:
+          TARGET_INPUT: ${{ inputs.target || vars.MONITOR_TARGET }}
+        run: |
+          mkdir -p monitor-reports
+          python -c '
+          import asyncio, json, os
+          from app.agent import format_builtin_roadmap
+          from app.osint_tools import run_full_passive_audit
+
+          target = os.environ["TARGET_INPUT"]
+          audit = asyncio.run(run_full_passive_audit(target))
+          md = format_builtin_roadmap(audit)
+          with open("monitor-reports/monitor.md", "w", encoding="utf-8") as f:
+              f.write(md)
+          with open("monitor-reports/monitor.json", "w", encoding="utf-8") as f:
+              json.dump(audit, f, indent=2)
+          print(md)
+          '
+
+      - name: Upload Monitor Report Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: scheduled-passive-monitor
+          path: monitor-reports/
+          retention-days: 14
