@@ -1,0 +1,9 @@
+services:
+  self-osint-agent:
+    build: .
+    container_name: self-osint-agent
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    restart: unless-stopped

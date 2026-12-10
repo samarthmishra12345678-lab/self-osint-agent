@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "openosint": {
+      "command": "uvx",
+      "args": ["--from", "openosint", "openosint-mcp"]
+    },
+    "osint-mcp-server": {
+      "command": "npx",
+      "args": ["-y", "osint-mcp-server"],
+      "env": {
+        "SHODAN_API_KEY": "",
+        "VT_API_KEY": ""
+      }
+    },
+    "osint-toolbox-docker": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "ghcr.io/renkagod/osint-toolbox-mcp"]
+    }
+  }
+}
