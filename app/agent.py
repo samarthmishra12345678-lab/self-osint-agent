@@ -47,7 +47,8 @@ def extract_target_from_message(message: str) -> Optional[str]:
         return m_handle.group(1)
 
     tokens = text.split()
-    if len(tokens) == 1 and re.match(r"^[a-zA-Z0-9-]{2,39}$", tokens[0]):
+    non_targets = {"hi", "hello", "hey", "help", "namaste", "start", "menu", "ok", "okay", "thanks", "thankyou", "test", "status"}
+    if len(tokens) == 1 and tokens[0].lower() not in non_targets and re.match(r"^[a-zA-Z0-9-]{2,39}$", tokens[0]):
         return tokens[0]
 
     return None
@@ -209,9 +210,9 @@ async def handle_chat_message(message: str) -> Dict[str, Any]:
         return {
             "reply": (
                 "Bhai, mujhe koi **Domain** (`example.com`), **URL** (`https://example.com`), "
-                "**IP** (`8.8.8.8`), ya **@username** do — main uspar passive OSINT audit karke "
-                "poora **Privacy & Remediation Roadmap** bana dunga!\n\n"
-                "*(Agar photo ka hidden GPS/camera metadata check karna hai toh neeche **Upload Photo** button use karein.)*"
+                "**Email** (`you@domain.com`), **Phone** (`+91...`), **IP** (`8.8.8.8`), ya **@username** do — "
+                "main uspar passive OSINT audit karke poora **Privacy & Remediation Roadmap** bana dunga!\n\n"
+                "*(Agar photo ka hidden GPS/camera metadata check karna hai toh neeche **Photo** button use karein.)*"
             ),
             "audit": None,
         }

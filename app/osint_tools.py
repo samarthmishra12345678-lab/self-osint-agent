@@ -447,11 +447,15 @@ def build_remediation_roadmap(target_info: Dict[str, str], findings: Dict[str, A
 
     if ttype in ("domain", "url"):
         rdap = findings.get("rdap_whois", {})
-        if rdap.get("public_contact_entities"):
+        exposed_personal_rdap = [
+            ent for ent in rdap.get("public_contact_entities", [])
+            if any(role in ("registrant", "administrative", "technical", "billing") for role in ent.get("roles", []))
+        ]
+        if exposed_personal_rdap:
             roadmap.append({
                 "priority": "HIGH",
                 "area": "WHOIS / RDAP Personal Info",
-                "finding": "Domain registration records mein public contact fields dikh rahe hain.",
+                "finding": "Domain registration records mein registrant/contact fields public dikh rahe hain.",
                 "action": "Apne domain registrar dashboard par 'WHOIS Privacy Protection' ON karein.",
             })
 

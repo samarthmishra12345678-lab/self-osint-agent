@@ -150,9 +150,9 @@
   </div>
 
   <div id="chat">
-    <div class="msg bot">Namaste! Apna khud ka **Domain** (`mywebsite.com`), **Email** (`you@domain.com`), **Phone** (`+91...`), **URL**, **IP**, ya **@username** bhejo — main passive OSINT checks chalakar aapko ek poora **Privacy &amp; Remediation Roadmap** dunga.
+    <div class="msg bot">Namaste! Apna khud ka <strong>Domain</strong> (<code style="background:#090d14;padding:1px 5px;border-radius:4px;color:#7dd3fc">mywebsite.com</code>), <strong>Email</strong> (<code style="background:#090d14;padding:1px 5px;border-radius:4px;color:#7dd3fc">you@domain.com</code>), <strong>Phone</strong> (<code style="background:#090d14;padding:1px 5px;border-radius:4px;color:#7dd3fc">+91...</code>), <strong>URL</strong>, <strong>IP</strong>, ya <strong>@username</strong> bhejo — main passive OSINT checks chalakar aapko ek poora <strong>Privacy &amp; Remediation Roadmap</strong> dunga.
 
-Ya neeche **Photo** button se apni image upload karke check karo ki usme hidden GPS/camera metadata toh nahi chhupa!</div>
+Ya neeche <strong>Photo</strong> button se apni image upload karke check karo ki usme hidden GPS/camera metadata toh nahi chhupa!</div>
   </div>
 
   <footer>
@@ -173,10 +173,26 @@ Ya neeche **Photo** button se apni image upload karke check karo ki usme hidden 
       inputEl.focus();
     }
 
+    function formatSafeMarkdown(raw) {
+      const escaped = String(raw)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+      return escaped
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/`([^`]+)`/g, "<code style='background:#090d14;padding:1px 5px;border-radius:4px;color:#7dd3fc'>$1</code>")
+        .replace(/(https?:\/\/[^\s<]+)/g, "<a href='$1' target='_blank' rel='noopener noreferrer' style='color:#38bdf8'>$1</a>");
+    }
+
     function addBubble(text, who, rawJson = null) {
       const div = document.createElement("div");
       div.className = "msg " + who;
-      div.textContent = text;
+      if (who === "bot") {
+        div.innerHTML = formatSafeMarkdown(text);
+      } else {
+        div.textContent = text;
+      }
       if (rawJson) {
         const details = document.createElement("details");
         const summary = document.createElement("summary");
