@@ -1,0 +1,18 @@
+{
+  "name": "Self-OSINT Linux Agent Workspace",
+  "image": "mcr.microsoft.com/devcontainers/python:3.11",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "22"
+    },
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "postCreateCommand": "bash scripts/setup_linux_agent.sh",
+  "forwardPorts": [8000],
+  "portsAttributes": {
+    "8000": {
+      "label": "Self-OSINT Web Chat",
+      "onAutoForward": "openBrowser"
+    }
+  }
+}
